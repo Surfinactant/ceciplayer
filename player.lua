@@ -155,37 +155,53 @@ local function prepareNoteblock()
         return
     end
     local score = textutils.unserialiseJSON(download(baseURL .. "notes.json", 5))
-    if type(score) ~= "table" or score.version ~= 1 or type(score.notes) ~= "table" then
+    if type(score) ~= "table" or (score.version ~= 1 and score.version ~= 2)
+        or type(score.notes) ~= "table" then
         error("Invalid noteblock score.", 0)
     end
     local totalTicks = 0
     for _, chunk in ipairs(manifest.chunks) do
         totalTicks = totalTicks + chunk.frames * (20 / manifest.fps)
     end
-    local previousTick = -1
-    for _, note in ipairs(score.notes) do
-        if type(note) ~= "table" or not integer(note[1], previousTick + 1, totalTicks - 1)
-            or not integer(note[2], 0, 24) then
+    local allowed = {bass=true, guitar=true, harp=true, flute=true, bell=true,
+                     basedrum=true, snare=true, hat=true}
+    local previousTick, simultaneous = -1, 0
+    local legacy = score.version == 1
+    local notes = legacy and {} or score.notes
+    for i, note in ipairs(score.notes) do
+        if type(note) ~= "table" or not integer(note[1], math.max(0, previousTick), totalTicks - 1) then
             error("Invalid noteblock note.", 0)
         end
+        simultaneous = note[1] == previousTick and simultaneous + 1 or 1
+        local instrument, pitch, volume = "harp", note[2], 0.8
+        if not legacy then instrument, pitch, volume = note[2], note[3], note[4] end
+        if simultaneous > (legacy and 1 or 6) or not allowed[instrument]
+            or not integer(pitch, 0, 24)
+            or type(volume) ~= "number" or not (volume > 0 and volume <= 1) then
+            error("Invalid noteblock note.", 0)
+        end
+        if legacy then notes[i] = {note[1], instrument, pitch, volume} end
         previousTick = note[1]
     end
     local index = 1
-    local enabled = true
+    local enabled, warned = true, false
     return function(firstTick, endTick, startTime)
         if not enabled then return end
-        local note = score.notes[index]
+        local note = notes[index]
         while note and note[1] < endTick do
             local delay = ((note[1] - firstTick) * 50 + startTime - os.epoch("utc")) / 1000
             if delay > 0 then sleep(delay) end
-            local ok, played = pcall(speaker.playNote, "harp", 0.8, note[2])
-            if not ok or not played then
+            local ok, played = pcall(speaker.playNote, note[2], note[4], note[3])
+            if not ok or (legacy and not played) then
                 enabled = false
                 audioFailure(ok and "Speaker rejected a note." or played)
                 return
+            elseif not played and not warned then
+                print("Speaker rejected a note. Skipping rejected notes.")
+                warned = true
             end
             index = index + 1
-            note = score.notes[index]
+            note = notes[index]
         end
     end
 end
