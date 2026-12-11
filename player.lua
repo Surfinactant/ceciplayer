@@ -145,6 +145,51 @@ local function audioFailure(reason)
     print(tostring(reason))
 end
 
+local function prepareNoteblock()
+    if manifest.audio.noteblock ~= "notes.json" then error("Invalid noteblock filename.", 0) end
+    local speaker = peripheral.find("speaker", function(_, device)
+        return type(device.playNote) == "function"
+    end)
+    if not speaker then
+        print("No speaker with playNote. Playing video only.")
+        return
+    end
+    local score = textutils.unserialiseJSON(download(baseURL .. "notes.json", 5))
+    if type(score) ~= "table" or score.version ~= 1 or type(score.notes) ~= "table" then
+        error("Invalid noteblock score.", 0)
+    end
+    local totalTicks = 0
+    for _, chunk in ipairs(manifest.chunks) do
+        totalTicks = totalTicks + chunk.frames * (20 / manifest.fps)
+    end
+    local previousTick = -1
+    for _, note in ipairs(score.notes) do
+        if type(note) ~= "table" or not integer(note[1], previousTick + 1, totalTicks - 1)
+            or not integer(note[2], 0, 24) then
+            error("Invalid noteblock note.", 0)
+        end
+        previousTick = note[1]
+    end
+    local index = 1
+    local enabled = true
+    return function(firstTick, endTick, startTime)
+        if not enabled then return end
+        local note = score.notes[index]
+        while note and note[1] < endTick do
+            local delay = ((note[1] - firstTick) * 50 + startTime - os.epoch("utc")) / 1000
+            if delay > 0 then sleep(delay) end
+            local ok, played = pcall(speaker.playNote, "harp", 0.8, note[2])
+            if not ok or not played then
+                enabled = false
+                audioFailure(ok and "Speaker rejected a note." or played)
+                return
+            end
+            index = index + 1
+            note = score.notes[index]
+        end
+    end
+end
+
 local function fitMonitor()
     for halfSteps = 10, 1, -1 do
         monitor.setTextScale(halfSteps / 2)
@@ -157,7 +202,7 @@ local function fitMonitor()
 end
 
 local previousRows, characters, foreground, background = {}, {}, {}, {}
-local function renderChunk(bytes, frames)
+local function renderChunk(bytes, frames, startTime)
     if adaptive then
         for index = 0, 15 do
             local red, green, blue = bytes:byte(index * 3 + 1, index * 3 + 3)
@@ -167,7 +212,7 @@ local function renderChunk(bytes, frames)
     local offset = headerSize + 1
     local rowBytes = columns * 2
     local frameTime = 1 / manifest.fps
-    local deadline = os.epoch("utc")
+    local deadline = startTime
     for _ = 1, frames do
         for row = 1, rows do
             local packed = bytes:sub(offset, offset + rowBytes - 1)
@@ -191,18 +236,25 @@ local function renderChunk(bytes, frames)
     end
 end
 
-local function playVideo(current)
+local function playVideo(current, notes)
+    local firstTick = 0
     for index, chunk in ipairs(manifest.chunks) do
-        if index == #manifest.chunks then
-            renderChunk(current, chunk.frames)
-        else
-            local following
-            parallel.waitForAll(
-                function() renderChunk(current, chunk.frames) end,
-                function() following = fetch(index + 1) end
-            )
-            current = following
+        local endTick = firstTick + chunk.frames * (20 / manifest.fps)
+        local following
+        local startTime = os.epoch("utc")
+        local tasks = {function() renderChunk(current, chunk.frames, startTime) end}
+        if notes then
+            tasks[#tasks + 1] = function() notes(firstTick, endTick, startTime) end
         end
+        if index < #manifest.chunks then
+            tasks[#tasks + 1] = function() following = fetch(index + 1) end
+        end
+        if #tasks > 1 then
+            parallel.waitForAll(table.unpack(tasks))
+        else
+            tasks[1]()
+        end
+        current, firstTick = following, endTick
     end
 end
 
@@ -219,12 +271,15 @@ local function play()
         end
     end
 
-    local available, stream = pcall(prepareAudio)
+    local noteblock = type(manifest.audio) == "table" and manifest.audio.noteblock ~= nil
+    local available, stream = pcall(noteblock and prepareNoteblock or prepareAudio)
     if not available then
         audioFailure(stream)
         stream = nil
     end
-    if stream then
+    if noteblock then
+        playVideo(current, stream)
+    elseif stream then
         parallel.waitForAll(
             function()
                 local played, problem = pcall(stream)
