@@ -1,0 +1,303 @@
+{
+  "version": 1,
+  "columns": 100,
+  "rows": 52,
+  "fps": 10,
+  "palette": "standard",
+  "chunks": [
+    {
+      "file": "frames/0001.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0002.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0003.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0004.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0005.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0006.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0007.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0008.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0009.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0010.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0011.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0012.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0013.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0014.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0015.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0016.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0017.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0018.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0019.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0020.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0021.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0022.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0023.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0024.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0025.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0026.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0027.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0028.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0029.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0030.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0031.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0032.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0033.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0034.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0035.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0036.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0037.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0038.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0039.bin",
+      "frames": 20
+    },
+    {
+      "file": "frames/0040.bin",
+      "frames": 17
+    }
+  ],
+  "audio": {
+    "file": "audio.ogg",
+    "format": "ogg-vorbis",
+    "dfpwm": [
+      {
+        "file": "audio/0001.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0002.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0003.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0004.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0005.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0006.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0007.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0008.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0009.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0010.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0011.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0012.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0013.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0014.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0015.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0016.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0017.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0018.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0019.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0020.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0021.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0022.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0023.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0024.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0025.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0026.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0027.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0028.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0029.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0030.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0031.dfpwm",
+        "bytes": 15000
+      },
+      {
+        "file": "audio/0032.dfpwm",
+        "bytes": 13143
+      }
+    ]
+  }
+}
