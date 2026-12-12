@@ -1,5 +1,16 @@
 -- CC:Tweaked colour video player. Run with a raw manifest URL.
-local manifestURL = ...
+local manifestURL, controls = ...
+if type(controls) ~= "table" then controls = nil end
+local paused, lost = nil, 0
+local function now()
+    return (paused or os.epoch("utc")) - lost
+end
+local function waitUntil(deadline)
+    repeat
+        sleep(math.max(0, (deadline - now()) / 1000))
+        while paused do os.pullEvent("ccvideo_resume") end
+    until now() >= deadline
+end
 local baseURL = type(manifestURL) == "string"
     and manifestURL:match("^(https://.+/)manifest%.json$")
 
@@ -189,8 +200,8 @@ local function prepareNoteblock()
         if not enabled then return end
         local note = notes[index]
         while note and note[1] < endTick do
-            local delay = ((note[1] - firstTick) * 50 + startTime - os.epoch("utc")) / 1000
-            if delay > 0 then sleep(delay) end
+            local target = (note[1] - firstTick) * 50 + startTime
+            if paused or target > now() then waitUntil(target) end
             local ok, played = pcall(speaker.playNote, note[2], note[4], note[3])
             if not ok or (legacy and not played) then
                 enabled = false
@@ -248,7 +259,7 @@ local function renderChunk(bytes, frames, startTime)
             end
         end
         deadline = deadline + frameTime * 1000
-        sleep(math.max(0, (deadline - os.epoch("utc")) / 1000))
+        waitUntil(deadline)
     end
 end
 
@@ -257,7 +268,8 @@ local function playVideo(current, notes)
     for index, chunk in ipairs(manifest.chunks) do
         local endTick = firstTick + chunk.frames * (20 / manifest.fps)
         local following
-        local startTime = os.epoch("utc")
+        while paused do os.pullEvent("ccvideo_resume") end
+        local startTime = now()
         local tasks = {function() renderChunk(current, chunk.frames, startTime) end}
         if notes then
             tasks[#tasks + 1] = function() notes(firstTick, endTick, startTime) end
@@ -308,7 +320,34 @@ local function play()
     end
 end
 
-local ready, problem = pcall(play)
+local action
+local function listen()
+    local name = peripheral.getName(monitor)
+    while true do
+        local event, key, held = os.pullEvent()
+        local touch = event == "monitor_touch" and key == name
+        if event == "key" and not held and (key == keys.q or key == keys.n) then
+            action = key == keys.q and "stop" or "next"
+            return
+        elseif touch or (event == "key" and not held and key == keys.space) then
+            if manifest.audio and manifest.audio.dfpwm then
+                print("No pause for DFPWM.")
+            elseif paused then
+                lost = lost + os.epoch("utc") - paused
+                paused = nil
+                os.queueEvent("ccvideo_resume")
+                print("Playing")
+            else
+                paused = os.epoch("utc")
+                print("Paused")
+            end
+        end
+    end
+end
+local function run()
+    if controls then parallel.waitForAny(play, listen) else play() end
+end
+local ready, problem = pcall(run)
 local function restoreMonitor()
     monitor.setTextScale(oldScale)
     for index = 0, 15 do
@@ -322,7 +361,8 @@ if monitorChanged then
     local restored, restoreError = pcall(restoreMonitor)
     if ready and not restored then error(restoreError, 0) end
 end
-if not ready then
+if not ready or action then
     if activeSpeaker and activeSpeaker.stop then pcall(activeSpeaker.stop) end
-    error(problem, 0)
+    if not ready then error(problem, 0) end
 end
+return action
