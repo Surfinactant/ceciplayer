@@ -46,8 +46,8 @@ end
 
 local manifest = textutils.unserialiseJSON(download(manifestURL))
 if type(manifest) ~= "table" or manifest.version ~= 1
-    or not integer(manifest.columns, 2, 128)
-    or not integer(manifest.rows, 2, 64)
+    or not integer(manifest.columns, 2, 164)
+    or not integer(manifest.rows, 2, 81)
     or (manifest.fps ~= 5 and manifest.fps ~= 10 and manifest.fps ~= 20)
     or (manifest.palette ~= "standard" and manifest.palette ~= "adaptive")
     or type(manifest.chunks) ~= "table" or #manifest.chunks == 0 then
