@@ -8,7 +8,7 @@ end
 local function waitUntil(deadline)
     repeat
         sleep(math.max(0, (deadline - now()) / 1000))
-        while paused do os.pullEvent("ccvideo_resume") end
+        while paused do os.pullEvent("ceciplayer_resume") end
     until now() >= deadline
 end
 local baseURL = type(manifestURL) == "string"
@@ -268,7 +268,7 @@ local function playVideo(current, notes)
     for index, chunk in ipairs(manifest.chunks) do
         local endTick = firstTick + chunk.frames * (20 / manifest.fps)
         local following
-        while paused do os.pullEvent("ccvideo_resume") end
+        while paused do os.pullEvent("ceciplayer_resume") end
         local startTime = now()
         local tasks = {function() renderChunk(current, chunk.frames, startTime) end}
         if notes then
@@ -335,7 +335,7 @@ local function listen()
             elseif paused then
                 lost = lost + os.epoch("utc") - paused
                 paused = nil
-                os.queueEvent("ccvideo_resume")
+                os.queueEvent("ceciplayer_resume")
                 print("Playing")
             else
                 paused = os.epoch("utc")
