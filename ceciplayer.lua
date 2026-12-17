@@ -1,4 +1,4 @@
--- Ceciplayer generated v1 5fc20f5d4be9a9cb8a73fabe681c4c681fd5562e19ac693950b5dc747821b736
+-- Ceciplayer generated v1 4f62e69b111c874ed8d747d78ae2449bdb2816b9f0c09ae1b598149c919c5356
 local base = "https://raw.githubusercontent.com/Surfinactant/ceciplayer/main/"
 local function playMovie(...)
 -- CC:Tweaked colour video player. Run with a raw manifest URL.
@@ -598,6 +598,8 @@ local function screenNode(owner,runMenu)
             if quit(e,id) then return end
             if e=="rednet_message" and type(m)=="table" then
                 if p==link then respond(id,m,1,monitorHere())
+                elseif p==remote and id~=owner and m.op=="open" and number(m.session) then
+                    rednet.send(id,{op="denied",session=m.session},remote)
                 elseif p==remote and id==owner and m.op=="open" and number(m.session)
                     and (m.id==nil or validMovie(m.id) or m.id=="--size") then
                     local ok,stop=pcall(session,runMenu,id,m)
@@ -609,35 +611,96 @@ local function screenNode(owner,runMenu)
         end
     end
 end
-local function projector(screen,id)
+local function projector(screen,id,runMenu)
     assert(screen~=os.getComputerID(),"Invalid SCREEN ID. Run ceciplayer --scan")
     local sid=os.epoch("utc")
     local function send(op,k,x,y)
         rednet.send(screen,{session=sid,op=op,id=id,key=k,x=x,y=y},remote)
     end
+    local program = shell and fs.getName(shell.getRunningProgram()) or "ceciplayer"
+    local help = "On #"..screen..": "..program.." --node 1 "..os.getComputerID()
     local function listen()
         local last=os.clock()
         local pulse=os.startTimer(2)
-        print("Connecting to SCREEN #"..screen.." / X: exit")
-        send("open")
+        local panel,filter,connected
+        local wait={screen=screen,state="LINKING",reason="Connecting...  Q: exit",help=help}
+        -- A local, read-only playlist remains usable while the receiver is
+        -- starting. Never start playback or forward a queued click on reconnect.
+        local function advance(...)
+            if not panel then return end
+            local kind=(...)
+            if filter and filter~=kind and kind~="terminate" then return end
+            local ok,f=coroutine.resume(panel,...)
+            if not ok then error(f,0) end
+            filter=f
+            return coroutine.status(panel)=="dead"
+        end
+        local function preview()
+            wait.state="LINKING"
+            wait.reason="Connecting...  Q: exit"
+            panel=coroutine.create(function() runMenu(nil,nil,nil,wait) end)
+            filter=nil
+            advance()
+        end
+        local function attempt()
+            send("open")
+            if not id then rednet.send(screen,{scan=sid},link) end
+        end
+        if not id then preview() else print(help) end
+        attempt()
         while true do
-            local e,a,b,p=os.pullEvent()
+            local ev=table.pack(os.pullEvent())
+            local e,a,b,p=table.unpack(ev,1,ev.n)
             if quit(e,a) then break end
             if e=="timer" and a==pulse then
-                if os.clock()-last>10 then
-                    error("No reply. Start Ceciplayer SCREEN, check IDs and run --scan.",0)
+                if connected and os.clock()-last>10 then
+                    if id then error("Lost SCREEN. "..help,0) end
+                    send("close")
+                    sid=math.max(sid+1,os.epoch("utc"))
+                    connected=false
+                    if not panel then preview() end
                 end
-                send("ping")
+                if connected then
+                    send("ping")
+                elseif id then
+                    if os.clock()-last>10 then error("No reply. "..help,0) end
+                else
+                    if wait.state=="LINKING" then
+                        wait.state="OFFLINE"
+                        wait.reason="No reply. Check modem / ID. Retrying..."
+                    end
+                    advance("ceciplayer_link")
+                    attempt()
+                end
                 pulse=os.startTimer(2)
-            elseif e=="key" and not b and validKey(a) then send("key",a)
-            elseif e=="mouse_click" then send("click",nil,b,p)
-            elseif e=="mouse_scroll" then send("key",b>0 and keys.down or keys.up)
+            elseif e=="rednet_message" and a==screen and p==link and type(b)=="table"
+                and b.scanId==sid and b.slot==1 and not connected and panel then
+                if wait.state~="WRONG ID" then
+                    wait.state=b.ok and "LINK ONLY" or "NO MONITOR"
+                    wait.reason=b.ok and "Link found. Check receiver version / owner ID." or "Check Advanced Monitor on SCREEN."
+                    advance("ceciplayer_link")
+                end
             elseif e=="rednet_message" and a==screen and p==remote and type(b)=="table"
                  and b.session==sid then
                 last=os.clock()
                 if b.op=="done" then break
+                elseif b.op=="denied" then
+                    if id then error("Wrong projector ID. "..help,0) end
+                    wait.state="WRONG ID"
+                    wait.reason="Receiver expects a different PROJECTOR ID."
+                    advance("ceciplayer_link")
+                elseif b.op=="ready" then
+                    connected=true
+                    wait.state="READY"
+                    wait.reason="Waiting for screen menu..."
+                    advance("ceciplayer_link")
                 elseif b.op=="error" then error(tostring(b.value),0)
                 elseif b.op=="frame" and type(b.value)=="table" then
+                    if panel then
+                        pcall(advance,"terminate")
+                        panel=nil
+                    end
+                    connected=true
                     local w,h=term.getSize()
                     for y=1,math.min(h,19) do
                         local row=b.value[y]
@@ -648,8 +711,17 @@ local function projector(screen,id)
                         end
                     end
                 end
+            elseif panel and not connected then
+                if e=="key" and a==keys.q then break end
+                if advance(table.unpack(ev,1,ev.n)) then break end
+                if wait.retry then wait.retry=false attempt() end
+            elseif connected and (not panel or (e=="key" and a==keys.q)) then
+                if e=="key" and not b and validKey(a) then send("key",a)
+                elseif e=="mouse_click" then send("click",nil,b,p)
+                elseif e=="mouse_scroll" then send("key",b>0 and keys.down or keys.up) end
             end
         end
+        if panel then pcall(advance,"terminate") end
         os.cancelTimer(pulse)
     end
     local ok,why=pcall(listen)
@@ -724,7 +796,7 @@ local function cinema(runMenu,cmd,a,b)
         return
     end
     if cmd and cmd~="--size" and not validMovie(cmd) then error("Invalid video ID",0) end
-    projector(ids.SCREEN,cmd)
+    projector(ids.SCREEN,cmd,runMenu)
 end
 
 -- Appended to the bundled player by catalog.py.
@@ -740,16 +812,16 @@ if direct == "--request" then
     print("Include the title and YouTube link.")
     return
 end
-local function runMenu(direct,monitor,audio)
+local function runMenu(direct,monitor,audio,waiting)
 if direct == "--size" then measure(monitor) return end
-local monitorName = peripheral.getName(monitor)
+local monitorName = monitor and peripheral.getName(monitor)
 local terminal = term.current()
 local screens = {terminal, monitor}
 local saved = {}
 for i, s in ipairs(screens) do
     saved[i] = {s.getTextColor(), s.getBackgroundColor(), s.getCursorPos()}
 end
-local scale = monitor.getTextScale()
+local scale = monitor and monitor.getTextScale()
 local library, selection, mode = {}, 1, 1
 local modes = {"Single", "All", "Shuffle"}
 local status = ""
@@ -806,6 +878,11 @@ local function draw(s)
     s.clear()
     line(1, " CECIPLAYER   /   " .. #library .. " tracks", colors.black, colors.lime)
     line(2, (" %s    %d/%d"):format(modes[mode],math.min(selection,#library),#library),colors.yellow)
+    if waiting then
+        local info = "SCREEN #"..waiting.screen.." "..waiting.state
+        s.setCursorPos(math.max(1,w-#info+1),2)
+        s.write(info)
+    end
     for j = 1, size do
         local i = offset + j
         local row = library[i]
@@ -819,6 +896,10 @@ local function draw(s)
     local selected = library[selection]
     line(h-2,status ~= "" and status or (selected and selected.id or ""),colors.yellow)
     line(h-1," Up/Down  Enter:Play  M:Mode  R:Refresh  Q:Exit", colors.lightGray)
+    if waiting then
+        line(h-2,status ~= "" and status or waiting.reason,colors.yellow)
+        line(h-1,waiting.help,colors.lightGray)
+    end
     for i, label in ipairs({"< Prev","Next >","Mode","Refresh","Exit"}) do
         local x = math.floor((i-1)*w/5)+1
         local n = math.floor(i*w/5)-x+1
@@ -869,9 +950,15 @@ local function main()
         play(direct)
         return
     end
-    monitor.setTextScale(1)
-    local w,h = monitor.getSize()
-    if w < 40 or h < 10 then monitor.setTextScale(0.5) end
+    if waiting or audio then
+        status = "Loading playlist..."
+        draw(terminal)
+    end
+    if monitor then
+        monitor.setTextScale(1)
+        local w,h = monitor.getSize()
+        if w < 40 or h < 10 then monitor.setTextScale(0.5) end
+    end
     reload()
     local timer = os.startTimer(60)
     local dirty = true
@@ -893,6 +980,8 @@ local function main()
                 selection, cmd = offset+y-2, keys.enter
             end
         elseif event=="mouse_scroll" then cmd = k>0 and keys.down or keys.up end
+        if event=="ceciplayer_link" then dirty=true end
+        if waiting and cmd==keys.x then cmd=keys.q end
         if event == "term_resize" or event == "monitor_resize" then dirty = true end
         if cmd then status, dirty = "", true end
         if event == "timer" and k == timer then
@@ -907,18 +996,20 @@ local function main()
         elseif cmd == keys.pageDown then selection = selection+page
         elseif cmd == keys.m then mode = mode % 3 + 1
         elseif cmd == keys.r then
+            if waiting then waiting.retry=true end
             if audio then audio.test() end
             reload()
         elseif cmd == keys.enter then
             os.cancelTimer(timer)
-            queue()
+            if waiting then waiting.retry=true
+            else queue() end
             timer = os.startTimer(60)
         end
         selection = math.max(1,math.min(selection,#library))
     end
 end
 local ok, why = pcall(main)
-pcall(monitor.setTextScale,scale)
+if monitor then pcall(monitor.setTextScale,scale) end
 for i,s in ipairs(screens) do
     pcall(function()
         local old = saved[i]
