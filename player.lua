@@ -158,7 +158,7 @@ end
 
 local function prepareNoteblock()
     if manifest.audio.noteblock ~= "notes.json" then error("Invalid noteblock filename.", 0) end
-    local speaker = peripheral.find("speaker", function(_, device)
+    local speaker = (controls and controls.cinema) or peripheral.find("speaker", function(_, device)
         return type(device.playNote) == "function"
     end)
     if not speaker then

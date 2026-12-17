@@ -1,4 +1,4 @@
--- Ceciplayer generated v1 f51f784249b7216c20c49a27201d4c3c1f2f5cb404037f9d1ad6bb4de5114263
+-- Ceciplayer generated v1 5fc20f5d4be9a9cb8a73fabe681c4c681fd5562e19ac693950b5dc747821b736
 local base = "https://raw.githubusercontent.com/Surfinactant/ceciplayer/main/"
 local function playMovie(...)
 -- CC:Tweaked colour video player. Run with a raw manifest URL.
@@ -161,7 +161,7 @@ end
 
 local function prepareNoteblock()
     if manifest.audio.noteblock ~= "notes.json" then error("Invalid noteblock filename.", 0) end
-    local speaker = peripheral.find("speaker", function(_, device)
+    local speaker = (controls and controls.cinema) or peripheral.find("speaker", function(_, device)
         return type(device.playNote) == "function"
     end)
     if not speaker then
@@ -371,29 +371,377 @@ end
 return action
 
 end
+-- Cinema Link 1 discovery and Cinema Sound 3 over Rednet.
+local link, sound, remote = "cinema.link.1", "cinema.notes.3", "ceciplayer.remote.1"
+local names = {"SCREEN","FRONT-L","FRONT-R","SIDE-L","SIDE-R"}
+local marks = {"FL","FR","SL","SR"}
+local allowed = {harp=true,bass=true,guitar=true,flute=true,bell=true,basedrum=true,snare=true,hat=true}
+local function modem()
+    local m = peripheral.find("modem",function(_,v) return v.isWireless() end)
+    assert(m,"Attach a wireless modem to this computer.")
+    rednet.open(peripheral.getName(m))
+end
+local function monitorHere()
+    return peripheral.find("monitor",function(_,m) return m.isColor() end)
+end
+local function readFile(path)
+    if not fs.exists(path) or fs.isDir(path) then return end
+    local f=assert(fs.open(path,"r"))
+    local data=f.readAll()
+    f.close()
+    return data
+end
+local function number(n)
+    return type(n)=="number" and n>=0 and n%1==0
+end
+local function scan()
+    modem()
+    local token=os.epoch("utc")
+    local seen,ids={},{}
+    rednet.broadcast({scan=token},link)
+    local stop=os.clock()+3
+    while os.clock()<stop do
+        local peer,b=rednet.receive(link,math.max(0,stop-os.clock()))
+        if type(b)=="table" and b.scanId==token and names[b.slot] then
+            local name=names[b.slot]
+            if seen[name] and seen[name]~=peer then error("DUPLICATE "..name,0) end
+            seen[name]=peer
+            if b.ok then ids[name]=peer end
+        end
+    end
+    local count=0
+    for _,name in ipairs(names) do
+        if ids[name] then count=count+1 end
+        print(name.."  "..(ids[name] and "OK #"..ids[name] or seen[name] and "CHECK DEVICE" or "OFFLINE"))
+    end
+    print(count.."/5")
+    if ids.SCREEN then
+        local f=assert(fs.open("/ceciplayer.cfg","w"))
+        f.write(textutils.serialize(ids))
+        f.close()
+        print("Saved /ceciplayer.cfg")
+    end
+    return ids
+end
+local function readIDs()
+    for _,p in ipairs({"/ceciplayer.cfg","/cinema.cfg"}) do
+        local data=readFile(p)
+        local ids=data and textutils.unserialize(data)
+        if type(ids)=="table" and number(ids.SCREEN) then return ids end
+    end
+end
+local function quit(e,k)
+    return (e=="key" and k==keys.x) or ((e=="char" or e=="paste") and (k=="x" or k=="X"))
+end
+local function respond(id,packet,slot,device)
+    if type(packet.scan)=="number" then
+        rednet.send(id,{scanId=packet.scan,slot=slot,ok=device~=nil},link)
+    end
+end
+local function speakerNode(slot,screen)
+    local function device() return peripheral.find("speaker") end
+    local timer,ok
+    local function ack()
+        if not device() then ok=false end
+        rednet.send(screen,{slot=slot,ok=ok},sound)
+    end
+    local function note(i,v,n)
+        local s=device()
+        if not s then ok=false return end
+        local good,played=pcall(s.playNote,i,v,n)
+        if (not good or not played) and s.playSound then
+            good,played=pcall(s.playSound,"minecraft:block.note_block."..i,v,2^((n-12)/12))
+        end
+        ok=good and played==true
+    end
+    print(names[slot].." #"..os.getComputerID().." / SCREEN #"..screen)
+    print(device() and "READY / X: exit" or "CHECK SPEAKER / X: exit")
+    ack()
+    while true do
+        local e,id,b,p=os.pullEvent()
+        if quit(e,id) then return end
+        if e=="rednet_message" and type(b)=="table" then
+            if p==link then respond(id,b,slot,device())
+            elseif p==sound and id==screen then
+                if b.test then
+                    if timer then os.cancelTimer(timer) end
+                    timer=os.startTimer(0.1+(slot-2)*0.65)
+                elseif b.probe then ack()
+                elseif allowed[b.i] and type(b.v)=="number" and b.v>0 and b.v<=1
+                    and number(b.n) and b.n<=24 then note(b.i,b.v,b.n) end
+            end
+        elseif e=="timer" and id==timer then
+            timer=nil
+            note("bell",1,slot*4)
+            ack()
+        end
+    end
+end
+local function validMovie(id)
+    return type(id)=="string" and #id<=64 and id:match("^[a-z0-9][a-z0-9_-]*$")
+end
+local function validKey(k)
+    return k==keys.q or k==keys.n or k==keys.space or k==keys.up or k==keys.down
+        or k==keys.r or k==keys.m or k==keys.enter or k==keys.pageUp or k==keys.pageDown
+end
+local function measure(m)
+    local old=m.getTextScale()
+    local ok,w,h=pcall(function() m.setTextScale(0.5) return m.getSize() end)
+    m.setTextScale(old)
+    if not ok then error(w,0) end
+    print(("Scale 0.5: %dx%d cells"):format(w,h))
+    print(("Video: %dx%d"):format(2*w,3*h))
+end
+
+-- The screen runs the original menu and player. Only terminal rows and
+-- whitelisted input events travel between the projection room and screen.
+local function session(runMenu,peer,msg)
+    local wall=assert(monitorHere(),"SCREEN needs an Advanced Monitor")
+    local saved=term.current()
+    local panel=window.create(saved,1,1,51,19,false)
+    local function send(op,value)
+        rednet.send(peer,{session=msg.session,op=op,value=value},remote)
+    end
+    local stats={}
+    local audio={}
+    function audio.test()
+        stats={}
+        rednet.broadcast({test=true},sound)
+    end
+    function audio.playNote(i,v,n)
+        rednet.broadcast({i=i,v=v,n=n},sound)
+        return true
+    end
+    local function frame()
+        local rows={}
+        for y=1,19 do rows[y]={panel.getLine(y)} end
+        local parts={"Audio"}
+        for j,label in ipairs(marks) do
+            local entry=stats[j+1]
+            local mark=entry and os.clock()-entry.time<6 and entry.mark or "-"
+            parts[#parts+1]=label..mark
+        end
+        local text=table.concat(parts," ")
+        local row=rows[1][1]:find("CECIPLAYER",1,true) and 2 or 18
+        local cut=51-#text
+        rows[row]={rows[row][1]:sub(1,cut)..text,rows[row][2]:sub(1,cut)..("0"):rep(#text),
+                   rows[row][3]:sub(1,cut)..("f"):rep(#text)}
+        send("frame",rows)
+    end
+    local function loop()
+        local co=coroutine.create(function() runMenu(msg.id,wall,audio) end)
+        local filter
+        local function step(...)
+            local kind=(...)
+            if filter and filter~=kind and kind~="terminate" then return end
+            local ok,f=coroutine.resume(co,...)
+            if not ok then error(f,0) end
+            filter=f
+        end
+        local last=os.clock()
+        send("ready")
+        rednet.broadcast({probe=true},sound)
+        local clock=os.startTimer(2)
+        step()
+        frame()
+        while coroutine.status(co)~="dead" do
+            local event=table.pack(os.pullEventRaw())
+            local e,a,b,p=table.unpack(event,1,event.n)
+            if e=="terminate" or quit(e,a) then
+                pcall(step,"terminate")
+                return "exit"
+            elseif e=="timer" and a==clock then
+                if os.clock()-last>14 then
+                    pcall(step,"terminate")
+                    error("Projector timeout",0)
+                end
+                rednet.broadcast({probe=true},sound)
+                frame()
+                clock=os.startTimer(2)
+            elseif e=="rednet_message" and type(b)=="table" then
+                if p==link then respond(a,b,1,monitorHere())
+                elseif p==sound and number(b.slot) and b.slot>=2 and b.slot<=5 then
+                    stats[b.slot]={time=os.clock(),mark=b.ok==true and "+" or b.ok==false and "!" or "?"}
+                elseif p==remote and a==peer and b.session==msg.session then
+                    last=os.clock()
+                    if b.op=="close" then pcall(step,"terminate") return
+                    elseif b.op=="key" and validKey(b.key) then step("key",b.key,false) frame()
+                    elseif b.op=="click" and number(b.x) and number(b.y)
+                        and b.x>=1 and b.x<=51 and b.y>=1 and b.y<=19 then
+                        step("mouse_click",1,b.x,b.y) frame()
+                    end
+                end
+            else
+                step(table.unpack(event,1,event.n))
+                if e=="key" or e=="monitor_touch" or e=="http_success" and not msg.id then
+                    local first=panel.getLine(1)
+                    if e~="http_success" or first:find("CECIPLAYER",1,true) then frame() end
+                end
+            end
+        end
+        os.cancelTimer(clock)
+    end
+    term.redirect(panel)
+    local ok,result=pcall(loop)
+    term.redirect(saved)
+    if not ok then send("error",tostring(result)) print(result)
+    else send("done") end
+    return result=="exit"
+end
+
+local function screenNode(owner,runMenu)
+    print("SCREEN #"..os.getComputerID().." / PROJECTOR #"..owner)
+    while true do
+        print(monitorHere() and "READY / X: exit" or "CHECK ADVANCED MONITOR / X: exit")
+        while true do
+            local e,id,m,p=os.pullEvent()
+            if quit(e,id) then return end
+            if e=="rednet_message" and type(m)=="table" then
+                if p==link then respond(id,m,1,monitorHere())
+                elseif p==remote and id==owner and m.op=="open" and number(m.session)
+                    and (m.id==nil or validMovie(m.id) or m.id=="--size") then
+                    local ok,stop=pcall(session,runMenu,id,m)
+                    if not ok then rednet.send(id,{session=m.session,op="error",value=tostring(stop)},remote)
+                    elseif stop then return end
+                    break
+                end
+            end
+        end
+    end
+end
+local function projector(screen,id)
+    assert(screen~=os.getComputerID(),"Invalid SCREEN ID. Run ceciplayer --scan")
+    local sid=os.epoch("utc")
+    local function send(op,k,x,y)
+        rednet.send(screen,{session=sid,op=op,id=id,key=k,x=x,y=y},remote)
+    end
+    local function listen()
+        local last=os.clock()
+        local pulse=os.startTimer(2)
+        print("Connecting to SCREEN #"..screen.." / X: exit")
+        send("open")
+        while true do
+            local e,a,b,p=os.pullEvent()
+            if quit(e,a) then break end
+            if e=="timer" and a==pulse then
+                if os.clock()-last>10 then
+                    error("No reply. Start Ceciplayer SCREEN, check IDs and run --scan.",0)
+                end
+                send("ping")
+                pulse=os.startTimer(2)
+            elseif e=="key" and not b and validKey(a) then send("key",a)
+            elseif e=="mouse_click" then send("click",nil,b,p)
+            elseif e=="mouse_scroll" then send("key",b>0 and keys.down or keys.up)
+            elseif e=="rednet_message" and a==screen and p==remote and type(b)=="table"
+                 and b.session==sid then
+                last=os.clock()
+                if b.op=="done" then break
+                elseif b.op=="error" then error(tostring(b.value),0)
+                elseif b.op=="frame" and type(b.value)=="table" then
+                    local w,h=term.getSize()
+                    for y=1,math.min(h,19) do
+                        local row=b.value[y]
+                        if type(row)=="table" and type(row[1])=="string" and type(row[2])=="string"
+                           and type(row[3])=="string" then
+                            term.setCursorPos(1,y)
+                            pcall(term.blit,row[1]:sub(1,w),row[2]:sub(1,w),row[3]:sub(1,w))
+                        end
+                    end
+                end
+            end
+        end
+        os.cancelTimer(pulse)
+    end
+    local ok,why=pcall(listen)
+    pcall(send,"close")
+    if id~="--size" then term.clear() end
+    term.setCursorPos(1,id=="--size" and 4 or 1)
+    if not ok then error(why,0) end
+end
+local function install(slot,peer)
+    local path="/startup/cinema.lua"
+    local old=readFile(path)
+    local marker="-- Ceciplayer Cinema 1"
+    if old then
+        local first=old:match("^[^\r\n]+")
+        assert(first=="-- Cinema Link 1" or first=="-- Cinema Sound 3" or first==marker,
+            "Unknown startup file. Use --node instead.")
+    end
+    local app=shell.getRunningProgram()
+    if app:sub(1,1)~="/" then app="/"..app end
+    assert(fs.exists(app),"Save Ceciplayer to disk before installing")
+    assert(not fs.exists("/startup") or fs.isDir("/startup"),"Existing /startup file")
+    fs.makeDir("/startup")
+    local tmp="/ceciplayer-boot.tmp"
+    assert(not fs.exists(tmp),"Check "..tmp)
+    local body=marker.."\nlocal role="..slot.."\n"..("shell.run(%q,'--node','%d','%d')"):format(app,slot,peer)
+    local f=assert(fs.open(tmp,"w"))
+    f.write(body)
+    f.close()
+    assert(readFile(tmp)==body,"Startup write failed")
+    local backup="/cinema-backup-"..os.epoch("utc")..".lua"
+    if old then fs.move(path,backup) print("Backup "..backup) end
+    local ok,why=pcall(fs.move,tmp,path)
+    if not ok then
+        if old and not fs.exists(path) then fs.move(backup,path) end
+        error(why,0)
+    end
+end
+local function cinema(runMenu,cmd,a,b)
+    if cmd=="--id" then print("ID #"..os.getComputerID()) return end
+    if cmd=="--scan" then scan() return end
+    if cmd=="--node" or cmd=="--install" then
+        local slot=tonumber(a)
+        if a=="auto" then
+            slot=tonumber((readFile("/startup/cinema.lua") or ""):match("local role=(%d+)"))
+        end
+        local peer=tonumber(b)
+        assert(names[slot] and number(peer) and peer~=os.getComputerID(),
+            "Use --node <1-5 or auto> <peer ID>")
+        modem()
+        if cmd=="--install" then install(slot,peer) end
+        if slot==1 then screenNode(peer,runMenu) else speakerNode(slot,peer) end
+        return
+    end
+    if cmd=="--local" then
+        return runMenu(a,assert(monitorHere(),"No local Advanced Monitor"))
+    end
+    if cmd=="--projector" then cmd=a
+    else
+        local m=monitorHere()
+        if m then return runMenu(cmd,m) end
+    end
+    if not peripheral.find("modem",function(_,m)return m.isWireless() end) then
+        print("No local display or wireless modem.")
+        print("SCREEN: attach a color monitor.")
+        print("PROJECTOR: attach a wireless modem.")
+        return
+    end
+    modem()
+    local ids=readIDs() or scan()
+    if not ids.SCREEN then
+        print("On SCREEN run: ceciplayer --node 1 "..os.getComputerID())
+        return
+    end
+    if cmd and cmd~="--size" and not validMovie(cmd) then error("Invalid video ID",0) end
+    projector(ids.SCREEN,cmd)
+end
+
 -- Appended to the bundled player by catalog.py.
 local direct = ...
 if direct == "--request" then
     local repo = base:match("githubusercontent%.com/([^/]+/[^/]+)/")
+    if repo:lower()=="surfinactant/ceciplayer" then
+        print("https://surfinactant.github.io/ceciplayer/")
+        return
+    end
     print("Request a video on GitHub:")
     print("https://github.com/" .. repo .. "/issues/new")
     print("Include the title and YouTube link.")
     return
 end
-local monitor = peripheral.find("monitor", function(_, m) return m.isColor() end)
-if not monitor then error("Connect an Advanced Monitor.", 0) end
-if direct == "--size" then
-    local old = monitor.getTextScale()
-    local ok, w, h = pcall(function()
-        monitor.setTextScale(0.5)
-        return monitor.getSize()
-    end)
-    monitor.setTextScale(old)
-    if not ok then error(w, 0) end
-    print(("Scale 0.5: %dx%d cells"):format(w,h))
-    print(("Video: %dx%d"):format(2*w,3*h))
-    return
-end
+local function runMenu(direct,monitor,audio)
+if direct == "--size" then measure(monitor) return end
 local monitorName = peripheral.getName(monitor)
 local terminal = term.current()
 local screens = {terminal, monitor}
@@ -488,7 +836,7 @@ local function play(id)
     terminal.setCursorPos(1,1)
     print("Playing " .. id)
     print("Space/touch: pause   N: next   Q: stop")
-    return playMovie(base .. "video/" .. id .. "/manifest.json", {})
+    return playMovie(base .. "video/" .. id .. "/manifest.json", {cinema=audio})
 end
 local function queue()
     local order = {}
@@ -558,7 +906,9 @@ local function main()
         elseif cmd == keys.pageUp then selection = selection-page
         elseif cmd == keys.pageDown then selection = selection+page
         elseif cmd == keys.m then mode = mode % 3 + 1
-        elseif cmd == keys.r then reload()
+        elseif cmd == keys.r then
+            if audio then audio.test() end
+            reload()
         elseif cmd == keys.enter then
             os.cancelTimer(timer)
             queue()
@@ -579,3 +929,6 @@ for i,s in ipairs(screens) do
     end)
 end
 if not ok then error(why,0) end
+
+end
+cinema(runMenu, ...)
